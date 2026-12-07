@@ -1,0 +1,19 @@
+[Unit]
+Description=Local LLM for the Chromium kiosk (llama.cpp llama-server)
+After=network.target
+ConditionPathExists=@datadir@/kiosk-llm/www/index.html
+
+[Service]
+Type=simple
+EnvironmentFile=-@sysconfdir@/default/kiosk-llm-server
+ExecStart=/bin/sh -c 'exec @bindir@/llama-server --host "$KIOSK_LLM_HOST" --port "$KIOSK_LLM_PORT" --model "$KIOSK_LLM_MODEL" --path @datadir@/kiosk-llm/www $KIOSK_LLM_ARGS'
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

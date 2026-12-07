@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/siemens/kas/master/kas/schema-kas.json
+#
+# Only the Chromium container, built for the generic 64-bit Qualcomm machine:
+#   kas build kas/chromium-kiosk-container.yml
+#
+# Output: build/tmp/deploy/images/qcom-armv8a/chromium-kiosk-container-latest-oci.tar
+# It runs on any aarch64 meta-qcom board. Ship it with the host image through
+# KIOSK_CONTAINER_ARCHIVE_URI, or push it to a registry, e.g.
+#   skopeo copy oci-archive:chromium-kiosk-container-latest-oci.tar:latest \
+#       docker://registry.example.com/chromium-kiosk:latest
+
+header:
+  version: 14
+  includes:
+    - kas/common.yml
+
+machine: qcom-armv8a
+
+local_conf_header:
+  chromium-kiosk-container: |
+    # Same as conf/multiconfig/kiosk-container.conf: no kernel is needed
+    # for an OCI image.
+    PREFERRED_PROVIDER_virtual/kernel = "linux-dummy"
+    EXTRA_IMAGEDEPENDS:remove = "virtual/kernel:do_qcom_img_deploy"
+
+target:
+  - chromium-kiosk-container

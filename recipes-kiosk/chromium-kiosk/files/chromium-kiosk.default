@@ -1,0 +1,36 @@
+# Configuration of the Chromium kiosk container (chromium-kiosk.service).
+# Edit and run: systemctl restart chromium-kiosk
+
+# Where the Chromium container image comes from (any skopeo source):
+#   oci-archive:/path/image.tar:latest   archive shipped by chromium-kiosk-container-bundle
+#   oci:/path/oci-dir:latest             unpacked OCI layout
+#   docker://registry.example.com/chromium-kiosk:1.0
+# It is copied into podman storage as KIOSK_IMAGE_REF when it changes.
+KIOSK_IMAGE_SOURCE="@IMAGE_SOURCE@"
+KIOSK_IMAGE_REF="@IMAGE_REF@"
+
+# For docker:// sources: "missing" = pull only if not imported yet,
+# "always" = check the registry on every start (needs network at boot).
+KIOSK_IMAGE_PULL="missing"
+
+# Page shown by the kiosk.
+KIOSK_URL="@KIOSK_URL@"
+
+# Seconds to wait for KIOSK_URL to answer before starting Chromium anyway.
+KIOSK_WAIT_SECS="180"
+
+# 1 = keep the Chromium sandbox (needs user namespaces inside the container),
+# 0 = run with --no-sandbox and rely on the container for isolation.
+KIOSK_SANDBOX="0"
+
+# Extra Chromium flags, e.g. "--force-device-scale-factor=1.5 --enable-logging=stderr"
+KIOSK_CHROMIUM_FLAGS=""
+
+# Extra arguments for "podman run", e.g. "--device /dev/kgsl-3d0" when using
+# the proprietary Adreno userspace, or "-v /run/user/1000/pipewire-0:/tmp/pipewire-0".
+KIOSK_PODMAN_ARGS=""
+
+# Host Wayland socket created by weston.socket, and the account whose
+# uid / "wayland" group are used inside the container.
+KIOSK_WAYLAND_SOCKET="/run/wayland-0"
+KIOSK_USER="@WESTON_USER@"

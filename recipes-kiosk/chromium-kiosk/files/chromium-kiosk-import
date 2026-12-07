@@ -1,0 +1,74 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+#
+# Make sure the Chromium kiosk image from KIOSK_IMAGE_SOURCE is in podman's
+# storage as KIOSK_IMAGE_REF. Copies only when the source changed, so a new
+# archive in the rootfs (after an update) or a new registry digest is picked
+# up, while normal boots are cheap.
+
+set -eu
+
+: "${KIOSK_IMAGE_SOURCE:=@IMAGE_SOURCE@}"
+: "${KIOSK_IMAGE_REF:=@IMAGE_REF@}"
+: "${KIOSK_IMAGE_PULL:=missing}"
+
+STATE_DIR="/var/lib/chromium-kiosk"
+STAMP="$STATE_DIR/imported-source"
+
+# Strip "transport:" and an optional trailing ":ref" to get the local path.
+local_path() {
+    p="${1#*:}"
+    if [ ! -e "$p" ]; then
+        p="${p%:*}"
+    fi
+    echo "$p"
+}
+
+case "$KIOSK_IMAGE_SOURCE" in
+oci-archive:*)
+    path="$(local_path "$KIOSK_IMAGE_SOURCE")"
+    [ -f "$path" ] || path=""
+    key="${path:+$(stat -c '%s-%Y' "$path")}"
+    ;;
+oci:*)
+    path="$(local_path "$KIOSK_IMAGE_SOURCE")"
+    [ -f "$path/index.json" ] || path=""
+    key="${path:+$(sha256sum "$path/index.json" | cut -d' ' -f1)}"
+    ;;
+docker://*)
+    path="registry"
+    key=""
+    if [ "$KIOSK_IMAGE_PULL" = "always" ] || ! podman image exists "$KIOSK_IMAGE_REF"; then
+        key="$(skopeo inspect --format '{{.Digest}}' "$KIOSK_IMAGE_SOURCE" 2>/dev/null || true)"
+    else
+        key="$(cat "$STAMP" 2>/dev/null | cut -d' ' -f2- || true)"
+    fi
+    ;;
+*)
+    echo "chromium-kiosk: unsupported KIOSK_IMAGE_SOURCE '$KIOSK_IMAGE_SOURCE'" >&2
+    exit 1
+    ;;
+esac
+
+if [ -z "$path" ] || [ -z "$key" ]; then
+    if podman image exists "$KIOSK_IMAGE_REF"; then
+        echo "chromium-kiosk: $KIOSK_IMAGE_SOURCE not available, using existing $KIOSK_IMAGE_REF" >&2
+        exit 0
+    fi
+    echo "chromium-kiosk: $KIOSK_IMAGE_SOURCE not available and no image imported yet" >&2
+    exit 1
+fi
+
+want="$KIOSK_IMAGE_SOURCE $key"
+have="$(cat "$STAMP" 2>/dev/null || true)"
+if [ "$want" = "$have" ] && podman image exists "$KIOSK_IMAGE_REF"; then
+    exit 0
+fi
+
+echo "chromium-kiosk: importing $KIOSK_IMAGE_SOURCE as $KIOSK_IMAGE_REF"
+mkdir -p "$STATE_DIR"
+podman rm -f --ignore chromium-kiosk >/dev/null 2>&1 || true
+skopeo copy "$KIOSK_IMAGE_SOURCE" "containers-storage:$KIOSK_IMAGE_REF"
+echo "$want" > "$STAMP"
+# Drop layers of the previous version.
+podman image prune -f >/dev/null 2>&1 || true

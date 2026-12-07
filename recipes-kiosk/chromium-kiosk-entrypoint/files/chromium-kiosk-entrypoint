@@ -1,0 +1,67 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+#
+# Entrypoint of the chromium-kiosk OCI container.
+#
+# Expected from the host (see chromium-kiosk-run on the host side):
+#   WAYLAND_DISPLAY  absolute path of the bind-mounted host Wayland socket
+#   KIOSK_URL        page to display
+# Optional:
+#   KIOSK_WAIT_SECS       how long to wait for KIOSK_URL to answer (default 120)
+#   KIOSK_SANDBOX         1 = keep the Chromium sandbox, 0 = --no-sandbox (default 0)
+#   KIOSK_CHROMIUM_FLAGS  extra Chromium command line flags
+
+set -u
+
+: "${KIOSK_URL:=about:blank}"
+: "${KIOSK_WAIT_SECS:=120}"
+: "${KIOSK_SANDBOX:=0}"
+: "${KIOSK_CHROMIUM_FLAGS:=}"
+: "${HOME:=/tmp/kiosk-home}"
+
+# The rootfs is read-only; everything Chromium writes goes to tmpfs.
+export HOME
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/kiosk-runtime}"
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
+
+if [ -z "${WAYLAND_DISPLAY:-}" ] || [ ! -S "$WAYLAND_DISPLAY" ]; then
+    echo "chromium-kiosk: Wayland socket '${WAYLAND_DISPLAY:-}' not found" >&2
+    exit 1
+fi
+
+# Wait for a local web service (e.g. llama-server still loading its model)
+# so the kiosk does not come up on an error page.
+case "$KIOSK_URL" in
+http://*|https://*)
+    i=0
+    until wget -q -O /dev/null "$KIOSK_URL" 2>/dev/null; do
+        i=$((i + 1))
+        if [ "$i" -ge "$KIOSK_WAIT_SECS" ]; then
+            echo "chromium-kiosk: $KIOSK_URL not reachable, starting anyway" >&2
+            break
+        fi
+        sleep 1
+    done
+    ;;
+esac
+
+sandbox_flag=""
+[ "$KIOSK_SANDBOX" = "1" ] || sandbox_flag="--no-sandbox"
+
+# shellcheck disable=SC2086
+exec /usr/bin/chromium \
+    --kiosk \
+    --no-first-run \
+    --no-default-browser-check \
+    --noerrdialogs \
+    --disable-session-crashed-bubble \
+    --disable-features=Translate,MediaRouter \
+    --check-for-update-interval=31536000 \
+    --password-store=basic \
+    --autoplay-policy=no-user-gesture-required \
+    --user-data-dir="$HOME/chromium" \
+    --disk-cache-dir=/tmp/chromium-cache \
+    $sandbox_flag \
+    $KIOSK_CHROMIUM_FLAGS \
+    "$KIOSK_URL"

@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/siemens/kas/master/kas/schema-kas.json
+#
+# Layers and settings shared by chromium-kiosk.yml (host image) and
+# chromium-kiosk-container.yml (container only). Not meant to be built alone.
+
+header:
+  version: 14
+  includes:
+    - repo: meta-qcom
+      file: ci/base.yml
+    - repo: meta-qcom
+      file: ci/qcom-distro.yml
+
+repos:
+  meta-chrome-in-a-box:
+
+  meta-qcom:
+    url: https://github.com/qualcomm-linux/meta-qcom
+    branch: master
+
+  meta-browser:
+    url: https://github.com/OSSystems/meta-browser
+    branch: master
+    layers:
+      meta-chromium:
+
+local_conf_header:
+  chromium-kiosk-common: |
+    # podman + crun + netavark from meta-virtualization
+    CONTAINER_PROFILE = "podman"
+
+    # Chromium is a large build; keep parallelism in check on smaller hosts.
+    #BB_NUMBER_THREADS = "8"
+    #PARALLEL_MAKE = "-j 16"

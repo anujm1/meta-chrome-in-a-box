@@ -1,0 +1,75 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+#
+# Start the Chromium kiosk container against the host Weston compositor.
+
+set -eu
+
+: "${KIOSK_IMAGE_REF:=@IMAGE_REF@}"
+IMAGE="$KIOSK_IMAGE_REF"
+
+: "${KIOSK_URL:=about:blank}"
+: "${KIOSK_WAIT_SECS:=180}"
+: "${KIOSK_SANDBOX:=0}"
+: "${KIOSK_CHROMIUM_FLAGS:=}"
+: "${KIOSK_PODMAN_ARGS:=}"
+: "${KIOSK_WAYLAND_SOCKET:=/run/wayland-0}"
+: "${KIOSK_USER:=weston}"
+
+gid_of() {
+    awk -F: -v g="$1" '$1 == g { print $3 }' /etc/group
+}
+
+uid="$(id -u "$KIOSK_USER")"
+wayland_gid="$(gid_of wayland)"
+[ -n "$wayland_gid" ] || wayland_gid="$(id -g "$KIOSK_USER")"
+
+group_args=""
+for g in render video; do
+    gid="$(gid_of "$g")"
+    if [ -n "$gid" ]; then
+        group_args="$group_args --group-add $gid"
+    fi
+done
+
+# Wait for the compositor socket (weston.socket normally creates it early).
+i=0
+while [ ! -S "$KIOSK_WAYLAND_SOCKET" ]; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || { echo "chromium-kiosk: no Wayland socket at $KIOSK_WAYLAND_SOCKET" >&2; exit 1; }
+    sleep 1
+done
+
+sandbox_args="--cap-drop=all --security-opt=no-new-privileges"
+if [ "$KIOSK_SANDBOX" = "1" ]; then
+    # Chromium's namespace sandbox needs unshare(CLONE_NEWUSER), which the
+    # default seccomp profile filters.
+    sandbox_args="--cap-drop=all --security-opt=seccomp=unconfined"
+fi
+
+# shellcheck disable=SC2086
+exec podman run \
+    --rm \
+    --replace \
+    --name chromium-kiosk \
+    --pull=never \
+    --network=host \
+    --read-only \
+    --read-only-tmpfs \
+    --tmpfs /tmp:rw,mode=1777,size=256m \
+    --shm-size=512m \
+    --user "$uid:$wayland_gid" \
+    $group_args \
+    --device /dev/dri \
+    --security-opt label=disable \
+    $sandbox_args \
+    --volume "$KIOSK_WAYLAND_SOCKET:/run/kiosk/wayland-0" \
+    --env WAYLAND_DISPLAY=/run/kiosk/wayland-0 \
+    --env XDG_RUNTIME_DIR=/tmp/kiosk-runtime \
+    --env HOME=/tmp/kiosk-home \
+    --env KIOSK_URL="$KIOSK_URL" \
+    --env KIOSK_WAIT_SECS="$KIOSK_WAIT_SECS" \
+    --env KIOSK_SANDBOX="$KIOSK_SANDBOX" \
+    --env KIOSK_CHROMIUM_FLAGS="$KIOSK_CHROMIUM_FLAGS" \
+    $KIOSK_PODMAN_ARGS \
+    "$IMAGE"

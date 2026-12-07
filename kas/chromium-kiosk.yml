@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/siemens/kas/master/kas/schema-kas.json
+#
+# Host kiosk image for one Qualcomm board. Combine with a machine file:
+#   kas build kas/chromium-kiosk.yml:kas/machine/rb3gen2-core-kit.yml
+#
+# The Chromium container is not built for the board. The kiosk-container
+# multiconfig builds it once for MACHINE = "qcom-armv8a" (in
+# tmp-kiosk-container/), and every board's image ships that same archive.
+# Building several boards in the same build directory reuses it.
+
+header:
+  version: 14
+  includes:
+    - kas/common.yml
+
+local_conf_header:
+  chromium-kiosk: |
+    BBMULTICONFIG += "kiosk-container"
+
+    # To use a container archive built elsewhere (for example with
+    # kas/chromium-kiosk-container.yml) instead of the multiconfig, drop the
+    # BBMULTICONFIG line above and set:
+    #KIOSK_CONTAINER_ARCHIVE_URI = "file:///path/to/chromium-kiosk-container-latest-oci.tar"
+    #KIOSK_CONTAINER_ARCHIVE_SHA256 = "<sha256, needed for remote URIs>"
+    # Or pull it from a registry at boot and ship no archive:
+    #KIOSK_EMBED_CONTAINER = "0"
+    #KIOSK_IMAGE_SOURCE:pn-chromium-kiosk = "docker://registry.example.com/chromium-kiosk:latest"
+
+    # Local LLM shown in the kiosk (llama.cpp from meta-ai). The default is
+    # Qwen2.5-0.5B-Instruct Q4_K_M. To use another model set URI (+ SHA256 if
+    # remote), or set KIOSK_LLM_ENABLE = "0" and point KIOSK_URL elsewhere.
+    #KIOSK_LLM_MODEL_URI = "file:///path/to/model.gguf"
+    #KIOSK_LLM_MODEL_SHA256 = "<sha256>"
+    #KIOSK_LLM_ENABLE = "0"
+    #KIOSK_URL:pn-chromium-kiosk = "https://example.com/"
+
+target:
+  - qcom-chromium-kiosk-image
